@@ -91,8 +91,14 @@ func TestLoginSetsASessionCookie(t *testing.T) {
 	if authorized(r) {
 		t.Error("cookie accepted from a foreign origin")
 	}
+	// Flip the last hex digit; always replacing it with "0" left the cookie
+	// unchanged whenever it already ended in "0" (one run in 16).
+	last := "0"
+	if strings.HasSuffix(c.Value, "0") {
+		last = "1"
+	}
 	r = authReq("GET")
-	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: c.Value[:len(c.Value)-1] + "0"})
+	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: c.Value[:len(c.Value)-1] + last})
 	if authorized(r) {
 		t.Error("forged cookie accepted")
 	}
