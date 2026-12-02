@@ -553,6 +553,8 @@
     <string name="detail_edit_not_graded">Nicht gegradet</string>
     <string name="detail_edit_other_grader">Andere</string>
     <string name="detail_edit_grade">Note</string>
+    <!-- Slab label on a card tile, after the grading company -->
+    <string name="tile_signed">signiert</string>
     <string name="detail_edit_signed">Unterschrieben</string>
     <string name="detail_edit_split_hint">Gegradet oder unterschrieben ist immer ein einzelnes Exemplar: es wird als eigene Zeile abgespalten.</string>
     <string name="detail_edit_split_hint_csv">Gegradet oder unterschrieben ist immer ein einzelnes Exemplar: es wird als eigene Zeile abgespalten. Nimm es in ManaBox heraus, sonst zählt es nach dem nächsten Import doppelt.</string>

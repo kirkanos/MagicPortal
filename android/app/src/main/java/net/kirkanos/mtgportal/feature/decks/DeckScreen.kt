@@ -91,6 +91,7 @@ import net.kirkanos.mtgportal.core.ui.Format
 import net.kirkanos.mtgportal.core.ui.appContainer
 import net.kirkanos.mtgportal.core.ui.components.Badge
 import net.kirkanos.mtgportal.core.ui.components.CardImage
+import net.kirkanos.mtgportal.core.ui.components.CardThumb
 import net.kirkanos.mtgportal.core.ui.components.ErrorRetry
 import net.kirkanos.mtgportal.core.ui.components.ManaCostRow
 import net.kirkanos.mtgportal.core.ui.components.isUnlocked
@@ -217,8 +218,7 @@ fun DeckScreen(name: String, onScan: () -> Unit, onDeleted: () -> Unit = {}, onO
                         }
                         items(list, key = { it.key }) { g ->
                             Box(Modifier.padding(horizontal = 4.dp, vertical = 4.dp).clickable { open = DeckLogic.Entry(g.name, listOf(g)) }) {
-                                CardImage(images.card(g.imageId, ImageUrls.Size.SMALL), g.name, Modifier.fillMaxWidth())
-                                if (g.totalQty > 1) Badge("×${g.totalQty}", PortalColors.Accent, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+                                CardThumb(images.card(g.imageId, ImageUrls.Size.SMALL), g.name, quantity = g.totalQty, foil = g.anyFoil)
                             }
                         }
                     }

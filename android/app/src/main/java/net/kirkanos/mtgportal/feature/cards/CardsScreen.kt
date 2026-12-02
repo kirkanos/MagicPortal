@@ -85,12 +85,16 @@ import net.kirkanos.mtgportal.core.ui.Format
 import net.kirkanos.mtgportal.core.ui.appContainer
 import net.kirkanos.mtgportal.core.ui.components.Badge
 import net.kirkanos.mtgportal.core.ui.components.CardImage
+import net.kirkanos.mtgportal.core.ui.components.CardThumb
+import net.kirkanos.mtgportal.core.ui.components.HIGH_PRICE_EUR
+import net.kirkanos.mtgportal.core.ui.components.TileGrading
 import net.kirkanos.mtgportal.core.ui.components.ErrorRetry
 import net.kirkanos.mtgportal.core.ui.components.SetSymbol
 import net.kirkanos.mtgportal.core.ui.components.rarityColor
 import net.kirkanos.mtgportal.core.ui.components.rarityLabel
 import net.kirkanos.mtgportal.core.ui.containerViewModel
 import net.kirkanos.mtgportal.core.ui.theme.PortalColors
+import net.kirkanos.mtgportal.core.ui.theme.PortalFonts
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge as CountBadge
 import androidx.compose.material3.BadgedBox
@@ -490,20 +494,25 @@ fun CardTile(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box {
-            CardImage(images.card(g.imageId, ImageUrls.Size.SMALL), g.name, Modifier.fillMaxWidth())
-            if (g.anyFoil) Badge("Foil", PortalColors.Accent2, foreground = PortalColors.Text, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
-            if (g.totalQty > 1) Badge("×${g.totalQty}", PortalColors.Accent, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
-            val flags = g.langs.joinToString(" ") { Language.flag(it).ifEmpty { it.uppercase() } }
-            if (flags.isNotEmpty()) {
-                Text(flags, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
-            }
+            CardThumb(
+                images.card(g.imageId, ImageUrls.Size.SMALL), g.name,
+                langs = g.langs, quantity = g.totalQty, foil = g.anyFoil, grading = TileGrading.of(g.variants),
+            )
             if (selected) Badge("✓", PortalColors.Accent, modifier = Modifier.align(Alignment.Center))
         }
-        Text(g.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        Text(g.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = PortalFonts.Serif, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             SetSymbol(images.setIcon(set?.iconSvgUri), g.rarity)
-            Text(g.setCode.uppercase(), fontSize = 11.sp, color = rarityColor(g.rarity), modifier = Modifier.weight(1f), maxLines = 1)
-            Text(if (g.marketPrice > 0) Format.eur(g.marketPrice) else "–", fontSize = 11.sp, color = PortalColors.Text)
+            Text(
+                set?.name?.takeIf { it.isNotEmpty() } ?: g.setName.ifEmpty { g.setCode.uppercase() },
+                fontSize = 12.sp, color = PortalColors.TextDim, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val high = g.marketPrice >= HIGH_PRICE_EUR
+            Text(
+                if (g.marketPrice > 0) Format.eur(g.marketPrice) else "–",
+                fontSize = 12.sp, color = if (high) PortalColors.Accent else PortalColors.Text,
+                fontWeight = if (high) FontWeight.Bold else FontWeight.Normal,
+            )
         }
     }
 }
