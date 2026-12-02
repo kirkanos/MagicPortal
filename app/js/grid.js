@@ -304,13 +304,18 @@ function armLoadMore() {
   loadMoreObserver.observe(sentinel);
 }
 
-/* Grading on the tile: the best grade among the copies, a pen when one is signed. */
+/* Grading on the tile: a slab-like label with the best grade among the
+   copies, and "signiert" when one is signed. */
 function tileGradingHTML(g) {
   const graded = (g.variants || []).filter((v) => v.grader).sort((a, b) => b.grade - a.grade);
   const signed = (g.variants || []).some((v) => v.signed);
   if (!graded.length && !signed) return '';
-  const label = graded.length ? `${escapeHTML(graded[0].grader)} ${formatGrade(graded[0].grade)}` : '';
-  return `<span class="grade-tile" title="${t('Gegradet / unterschrieben', 'Graded / signed')}">${label}${signed ? (label ? ' ' : '') + '✍' : ''}</span>`;
+  const best = graded[0];
+  const signedHTML = signed ? `<span class="slab-signed">${t('signiert', 'signed')}</span>` : '';
+  return `<div class="slab-label" title="${t('Gegradet / unterschrieben', 'Graded / signed')}">
+      <span>${best ? escapeHTML(best.grader) + ' ' : ''}${signedHTML}</span>
+      ${best ? `<span class="slab-grade">${formatGrade(best.grade)}</span>` : ''}
+    </div>`;
 }
 
 function buildCardTile(g) {
@@ -319,40 +324,22 @@ function buildCardTile(g) {
     .map((l) => `<span class="lang-flag" title="${escapeHTML(l.toUpperCase())}">${languageFlag(l) || escapeHTML(l.toUpperCase())}</span>`)
     .join('');
 
-  const info = setIndex[g.setCode.toLowerCase()] || null;
-  const setName = (info && info.name) || g.setName || g.setCode;
-  const icon = setSymbolURL(info && info.iconSvgUri);
-  const rarity = (g.rarity || '').toLowerCase();
-  const rarityCls = rarity ? ' rarity-' + rarity : '';
-  const rarityLabel = RARITY_LABEL[rarity] || g.rarity || '';
-  // Set symbol tinted by rarity colour (like on a real card) via CSS mask.
-  const sym = icon
-    ? `<span class="set-sym${rarityCls}" style="-webkit-mask-image:url('${escapeHTML(icon)}');mask-image:url('${escapeHTML(icon)}')"></span>`
-    : '';
-
   // Grid groups carry row ids: the detail dialog may edit them.
   g.editable = true;
   const tile = document.createElement('div');
-  tile.className = 'card-tile' + (selectedGroups.has(g.key) ? ' selected' : '');
+  const grading = tileGradingHTML(g);
+  tile.className = 'card-tile' + (g.anyFoil ? ' foil' : '') + (grading ? ' graded' : '') + (selectedGroups.has(g.key) ? ' selected' : '');
   tile.dataset.key = g.key;
   tilesByKey.set(g.key, tile);
   groupsByKey.set(g.key, g);
   tile.innerHTML = `
     <div class="thumb">
       ${img ? `<img loading="lazy" src="${img}" alt="${escapeHTML(g.name)}">` : `<div class="no-image">${t('Kein Bild', 'No image')}</div>`}
+      ${grading}
+      ${flags || g.totalQty > 1 ? `<span class="tile-chip">${flags}${g.totalQty > 1 ? `<span>×${g.totalQty}</span>` : ''}</span>` : ''}
       ${g.anyFoil ? '<span class="foil-badge">Foil</span>' : ''}
-      ${tileGradingHTML(g)}
-      ${g.totalQty > 1 ? `<span class="qty-badge">×${g.totalQty}</span>` : ''}
-      ${flags ? `<div class="lang-flags">${flags}</div>` : ''}
     </div>
-    <div class="info">
-      <div class="name">${escapeHTML(g.name)}</div>
-      <div class="meta-set">${sym}<span class="set-name" title="${escapeHTML(setName)} (${escapeHTML(g.setCode)})">${escapeHTML(setName)}</span></div>
-      <div class="meta">
-        ${rarityLabel ? `<span class="rarity-tag${rarityCls}">${escapeHTML(rarityLabel)}</span>` : '<span></span>'}
-        <span>${g.marketPrice ? formatCurrency(g.marketPrice, 'EUR') : '–'}</span>
-      </div>
-    </div>
+    ${tileInfoHTML(g, setIndex[g.setCode.toLowerCase()] || null)}
   `;
   tile.addEventListener('click', () => {
     if (selecting) {

@@ -1620,3 +1620,44 @@ if (document.readyState === 'loading') {
 } else {
   initShared();
 }
+
+/* Card tiles: prices from here on are shown in gold. */
+const HIGH_PRICE_EUR = 50;
+
+const TILE_RARITY_LABEL = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', mythic: 'Mythic', special: 'Special' };
+
+/* The text part of a card tile: name, set symbol tinted by rarity (like on a
+   printed card, via CSS mask) with the set name, rarity and price.
+   setInfo is the card's entry of loadSetIndex(), or null. */
+function tileInfoHTML(g, setInfo) {
+  const setName = (setInfo && setInfo.name) || g.setName || g.setCode;
+  const icon = setSymbolURL(setInfo && setInfo.iconSvgUri);
+  const rarity = (g.rarity || '').toLowerCase();
+  const rarityCls = rarity ? ' rarity-' + rarity : '';
+  const rarityLabel = TILE_RARITY_LABEL[rarity] || g.rarity || '';
+  const sym = icon
+    ? `<span class="set-sym${rarityCls}" style="-webkit-mask-image:url('${escapeHTML(icon)}');mask-image:url('${escapeHTML(icon)}')"></span>`
+    : '';
+  const price = g.marketPrice ? formatCurrency(g.marketPrice, 'EUR') : '–';
+  return `
+    <div class="info">
+      <div class="name">${escapeHTML(g.name)}</div>
+      <div class="meta-set">${sym}<span class="set-name" title="${escapeHTML(setName)} (${escapeHTML(g.setCode)} #${escapeHTML(g.collectorNumber || '')})">${escapeHTML(setName)}</span></div>
+      <div class="meta">
+        ${rarityLabel ? `<span class="rarity-tag${rarityCls}">${escapeHTML(rarityLabel)}</span>` : '<span></span>'}
+        <span class="price${g.marketPrice >= HIGH_PRICE_EUR ? ' high' : ''}">${price}</span>
+      </div>
+    </div>`;
+}
+
+/* Foil tiles: the sheen follows the pointer (CSS reads --fx/--fy). One
+   listener for every grid, also for tiles added later. */
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  document.addEventListener('pointermove', (e) => {
+    const thumb = e.target.closest && e.target.closest('.card-tile.foil .thumb');
+    if (!thumb) return;
+    const r = thumb.getBoundingClientRect();
+    thumb.style.setProperty('--fx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+    thumb.style.setProperty('--fy', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+  }, { passive: true });
+}

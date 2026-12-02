@@ -10,6 +10,8 @@ const deckName = deckParams.get('deck');
 
 let deckBinders = [];
 let deckGroups = [];
+// Set names and symbols for the grid tiles, loaded once.
+let deckSetIndex = null;
 // What the current view shows; data-idx points into it.
 let viewItems = [];
 let deckView = 'list';
@@ -290,6 +292,7 @@ async function loadDeckCards() {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   deckGroups = data.groups || [];
+  if (!deckSetIndex) deckSetIndex = await loadSetIndex().catch(() => ({}));
 }
 
 function renderDeckBanner() {
@@ -350,16 +353,13 @@ function gridViewHTML() {
 function gridTileHTML(g, i) {
   const img = groupImage(g, 'small');
   return `
-    <div class="card-tile" data-idx="${i}">
+    <div class="card-tile${g.anyFoil ? ' foil' : ''}" data-idx="${i}">
       <div class="thumb">
         ${img ? `<img loading="lazy" src="${img}" alt="${escapeHTML(g.name)}">` : `<div class="no-image">${t('Kein Bild', 'No image')}</div>`}
+        ${g.totalQty > 1 ? `<span class="tile-chip">×${g.totalQty}</span>` : ''}
         ${g.anyFoil ? '<span class="foil-badge">Foil</span>' : ''}
-        ${g.totalQty > 1 ? `<span class="qty-badge">×${g.totalQty}</span>` : ''}
       </div>
-      <div class="info">
-        <div class="name">${escapeHTML(g.name)}</div>
-        <div class="meta"><span>${escapeHTML(g.setCode)} #${escapeHTML(g.collectorNumber)}</span><span>${g.marketPrice ? formatCurrency(g.marketPrice, 'EUR') : '–'}</span></div>
-      </div>
+      ${tileInfoHTML(g, (deckSetIndex || {})[(g.setCode || '').toLowerCase()] || null)}
     </div>`;
 }
 
