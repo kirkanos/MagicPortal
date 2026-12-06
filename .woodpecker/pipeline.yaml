@@ -1,3 +1,6 @@
+labels:
+  backend: docker
+
 clone:
   git:
     image: woodpeckerci/plugin-git
@@ -8,9 +11,23 @@ clone:
 when:
   - event: push
     branch: main
+    # The Android app has a pipeline of its own (.woodpecker/android.yml) that
+    # publishes the APK. A push that only changes the app should not roll out
+    # the web stack again.
+    path:
+      exclude: ["android/**", ".woodpecker/android.yml"]
 
+# The steps form a graph, not a list: as soon as one step carries depends_on,
+# Woodpecker starts everything in parallel that may run in parallel. Every
+# step therefore needs an explicit depends_on - one without it would start
+# right away, even before the tests.
+#
+# The images are built here and pushed to the registry; the server only pulls
+# them, pinned to this commit (IMAGE_TAG). Nothing is compiled on the server
+# any more.
 steps:
   - name: Decrypt .env File
+    depends_on: []
     image: registry.kirkanos.net/images/ci-build:alpine
     pull: true
     environment:
@@ -18,10 +35,65 @@ steps:
         from_secret: sops_age_key
     commands:
       - "sops --decrypt --input-type dotenv --output-type dotenv --output .env .env.enc"
-    when:
-      - event: push
+
+  # The same checks as the PR check, so a broken backend never reaches the
+  # registry. Same Go image as backend/Dockerfile.
+  - name: go test
+    depends_on: []
+    image: golang:1.27-alpine
+    commands:
+      - cd backend
+      - go vet ./...
+      - go test ./...
+
+  - name: build backend image
+    depends_on: [go test]
+    image: woodpeckerci/plugin-kaniko
+    # Straight to the registry on unicron (LAN) instead of through HAProxy on
+    # metroplex. Needs "Trusted > Network" in the repository settings.
+    extra_hosts:
+      - "registry.kirkanos.net:192.168.2.111"
+    settings:
+      registry: registry.kirkanos.net
+      repo: images/magic-portal-backend
+      dockerfile: backend/Dockerfile
+      context: backend
+      username:
+        from_secret: docker_username
+      password:
+        from_secret: docker_password
+      # With a prefix: kaniko reads an all-digit short hash such as "0269357"
+      # as a number and pushes it as "269357" - the server would then look for
+      # a tag that does not exist.
+      tags:
+        - latest
+        - "sha-${CI_COMMIT_SHA:0:7}"
+
+  # The nginx image with the static app; .dockerignore keeps backend/, .env
+  # and the like out of the context.
+  - name: build web image
+    depends_on: [go test]
+    image: woodpeckerci/plugin-kaniko
+    extra_hosts:
+      - "registry.kirkanos.net:192.168.2.111"
+    settings:
+      registry: registry.kirkanos.net
+      repo: images/magic-portal-web
+      dockerfile: Dockerfile
+      context: .
+      username:
+        from_secret: docker_username
+      password:
+        from_secret: docker_password
+      tags:
+        - latest
+        - "sha-${CI_COMMIT_SHA:0:7}"
 
   - name: deploy files
+    depends_on:
+      - build backend image
+      - build web image
+      - Decrypt .env File
     image: registry.kirkanos.net/images/ci-build:alpine
     volumes: [ "/services/common/.ssh:/root/.ssh" ]
     environment:
@@ -32,25 +104,25 @@ steps:
       - test -n "$SERVICE" || (echo "SERVICE is empty" && exit 1)
       - test -n "$SSH_HOST_LOCAL" || (echo "SSH_HOST_LOCAL is empty" && exit 1)
       - echo "Deploy target host=$SSH_HOST_LOCAL service=$SERVICE"
+      # The server runs exactly the images just built - "latest" would not be
+      # traceable and could already be another build after a restart.
+      - echo "IMAGE_TAG=sha-${CI_COMMIT_SHA:0:7}" >> .env
       - export SSH_OPTS='-o BatchMode=yes -o RequestTTY=no -o ConnectTimeout=30 -o ConnectionAttempts=1 -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -p822'
       - export SCP_OPTS='-o BatchMode=yes -o ConnectTimeout=30 -o ConnectionAttempts=1 -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -P822'
-      - timeout 60 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"mkdir -p /services/$SERVICE/nginx /services/$SERVICE/app /services/$SERVICE/backend\""
-      - echo "Upload root files"
-      - timeout 120 sh -c "scp $SCP_OPTS docker-compose.yml Dockerfile .dockerignore .env \"$SSH_HOST_LOCAL\":/services/$SERVICE/"
-      - echo "Upload nginx/"
-      - timeout 120 sh -c "scp $SCP_OPTS -r nginx/* \"$SSH_HOST_LOCAL\":/services/$SERVICE/nginx/"
-      - echo "Upload app/"
-      - timeout 240 sh -c "scp $SCP_OPTS -r app/* \"$SSH_HOST_LOCAL\":/services/$SERVICE/app/"
-      - echo "Upload backend/"
-      - timeout 120 sh -c "scp $SCP_OPTS -r backend/* \"$SSH_HOST_LOCAL\":/services/$SERVICE/backend/"
+      # download/ is the bind mount for the APK (android.yml).
+      - timeout 60 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"mkdir -p /services/$SERVICE/download\""
+      - echo "Upload docker-compose.yml and .env"
+      - timeout 60 sh -c "scp $SCP_OPTS docker-compose.yml .env \"$SSH_HOST_LOCAL\":/services/$SERVICE/"
+      # .env holds credentials (upload password, WebDAV, Drive); only the
+      # owner should read it.
+      - timeout 60 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"chmod 600 /services/$SERVICE/.env\""
       - echo "Upload systemd unit"
       - sed -e "s/%SERVICE%/$SERVICE/g" template.service > "$SERVICE.service"
       - timeout 60 sh -c "scp $SCP_OPTS \"$SERVICE.service\" \"$SSH_HOST_LOCAL\":/etc/systemd/system"
       - timeout 60 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"systemctl daemon-reload && systemctl enable $SERVICE\""
-    when:
-      - event: push
 
   - name: restart service
+    depends_on: [deploy files]
     image: registry.kirkanos.net/images/ci-build:alpine
     volumes: [ "/services/common/.ssh:/root/.ssh" ]
     environment:
@@ -62,15 +134,14 @@ steps:
       - test -n "$SSH_HOST_LOCAL" || (echo "SSH_HOST_LOCAL is empty" && exit 1)
       - export SSH_OPTS='-o BatchMode=yes -o RequestTTY=no -o ConnectTimeout=30 -o ConnectionAttempts=1 -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -p822'
       - timeout 60 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"systemctl stop $SERVICE\" || true"
-      - timeout 120 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"systemctl start $SERVICE\""
-      - echo "Service restart done (build runs in the background via systemd)"
-    when:
-      - event: push
+      - timeout 180 sh -c "ssh -n -T $SSH_OPTS \"$SSH_HOST_LOCAL\" \"systemctl start $SERVICE\""
+      - echo "Service restart done"
 
   # systemctl start returns as soon as the start command has been issued - not
   # when the containers are up. Without this step the pipeline reports success
-  # even if an image is missing or a container crashes right away.
+  # even if an image cannot be pulled or a container crashes right away.
   - name: verify deploy
+    depends_on: [restart service]
     image: registry.kirkanos.net/images/ci-build:alpine
     volumes: [ "/services/common/.ssh:/root/.ssh" ]
     environment:
@@ -80,5 +151,3 @@ steps:
       - . ./.env
       - test -n "$SERVICE" || (echo "SERVICE is empty" && exit 1)
       - timeout 660 sh -c "ssh -T -o BatchMode=yes -o ConnectTimeout=30 -p822 \"$SSH_HOST_LOCAL\" 'bash -s -- $SERVICE 600' < scripts/verify-deploy.sh"
-    when:
-      - event: push

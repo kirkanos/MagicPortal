@@ -4,7 +4,9 @@ networks:
 
 services:
   backend:
-    build: ./backend
+    # Built by the pipeline and pushed to the registry; IMAGE_TAG (sha-<commit>)
+    # is written into .env on deploy, so the server runs exactly that commit.
+    image: registry.kirkanos.net/images/magic-portal-backend:${IMAGE_TAG:-latest}
     container_name: ${SERVICE}-backend
     environment:
       # Password for upload/reset/sync (from .env). Empty = every write is
@@ -89,8 +91,7 @@ services:
           - mtg-portal-backend
 
   web:
-    build:
-      context: .
+    image: registry.kirkanos.net/images/magic-portal-web:${IMAGE_TAG:-latest}
     container_name: ${SERVICE}
     depends_on:
       - backend

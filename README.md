@@ -246,11 +246,20 @@ last restore, any error) is available under `/api/status`.
 A push to `main` triggers the [Woodpecker](https://woodpecker-ci.org) pipeline
 ([`.woodpecker/pipeline.yaml`](.woodpecker/pipeline.yaml)):
 
-1. **Decrypt** – `.env.enc` is decrypted to `.env` with [SOPS](https://github.com/getsops/sops) (age).
-2. **Deploy** – sources are copied to `/services/$SERVICE`, the systemd unit is installed.
-3. **Restart** – the service restarts and builds on the host via `docker compose up --build`.
+1. **Test** – `go vet` and `go test` for the backend.
+2. **Build** – kaniko builds the backend and web images and pushes them to the registry
+   (`images/magic-portal-backend`, `images/magic-portal-web`, tagged `latest` and `sha-<commit>`).
+3. **Decrypt** – `.env.enc` is decrypted to `.env` with [SOPS](https://github.com/getsops/sops) (age).
+4. **Deploy** – `docker-compose.yml` and `.env` (with `IMAGE_TAG=sha-<commit>`) go to
+   `/services/$SERVICE`, the systemd unit is installed.
+5. **Restart** – the service restarts and pulls exactly the images of this commit; nothing is
+   built on the host. `scripts/verify-deploy.sh` then waits until all containers are healthy.
 
-Secrets (Woodpecker): `sops_age_key`, `ssh_host_local` – for push events only. The PR check
+A push that only touches `android/` skips this pipeline; the app has its own
+([`.woodpecker/android.yml`](.woodpecker/android.yml)).
+
+Secrets (Woodpecker): `sops_age_key`, `ssh_host_local`, `docker_username`, `docker_password` –
+for push events only. The PR check
 ([`.woodpecker/pr-check.yml`](.woodpecker/pr-check.yml)) runs code from the pull request and
 therefore takes no secret: it checks the compose file against `.env.sample`.
 Credentials live **encrypted** in [`.env.enc`](.env.enc); a plaintext `.env` is gitignored.
@@ -410,7 +419,7 @@ mtg-portal/
 ├── template.service         # systemd unit (template, %SERVICE%)
 ├── Dockerfile               # web image
 ├── docker-compose.standalone.yml # just Docker, one port – the normal case
-├── docker-compose.yml       # server stack behind Traefik
+├── docker-compose.yml       # server stack behind Traefik (prebuilt registry images)
 ├── docker-compose.local.yml # test instance next to the server stack (.env.local)
 ├── .env.enc                 # SOPS-encrypted secrets (.env is gitignored)
 └── LICENSE
