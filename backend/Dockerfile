@@ -4,7 +4,7 @@ COPY go.mod go.sum ./
 COPY *.go ./
 RUN go mod download && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server .
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates \
  && adduser -D -u 10001 app \
  && mkdir -p /data /images && chown app:app /data /images
