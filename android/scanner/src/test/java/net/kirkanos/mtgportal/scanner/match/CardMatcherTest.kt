@@ -166,6 +166,15 @@ class CardMatcherTest {
         assertTrue(matcher.search("x").isEmpty())
     }
 
+    @Test
+    fun manualSearchOffersEachCardOnce() {
+        // "bruce banner" is the front face and the start of the full name -
+        // twice the same card made the result list crash (duplicate key).
+        val results = matcher.search("bruce banner")
+        assertEquals(results.map { it.first().i }.distinct(), results.map { it.first().i })
+        assertEquals(1, results.count { it.first().name == "Bruce Banner // The Incredible Hulk" })
+    }
+
     // ---- set filter ----
 
     @Test

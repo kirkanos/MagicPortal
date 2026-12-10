@@ -245,9 +245,11 @@ class CardMatcher(private val index: CatalogIndex, private val hashes: HashIndex
             }
             scored += name to s + if (scoped?.containsKey(name) == true) 10f else 0f
         }
-        return scored.sortedByDescending { it.second }.take(limit).map { (name, _) ->
+        // One card is found under several names (both faces, the full name,
+        // titles in other languages); it is offered once, under the best one.
+        return scored.sortedByDescending { it.second }.asSequence().map { (name, _) ->
             index.byName.getValue(name).map(index::printing).sortedWith(offerOrder).distinctBy { it.i }
-        }
+        }.distinctBy { it.first().i }.take(limit).toList()
     }
 
     /** Every printing of a card (catalog name), in the order the search offers them. */
