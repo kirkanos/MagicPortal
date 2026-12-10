@@ -586,4 +586,6 @@
     <string name="cards_all_styles">Alle Varianten</string>
     <string name="cards_style_borderless">Randlos</string>
     <string name="cards_style_artseries">Art-Karten</string>
+    <string name="settings_debug">Debug-Modus</string>
+    <string name="settings_debug_hint">Der Scanner schickt jeden Scan mit einem Bild der Karte und deine Korrekturen an deinen eigenen Server. Damit lässt sich die Erkennung verbessern. Abstürze werden immer gemeldet.</string>
 </resources>

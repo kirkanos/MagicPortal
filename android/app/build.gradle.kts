@@ -103,5 +103,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
+    // org.json for the debug events; Android's own copy is a stub in JVM tests.
+    testImplementation(libs.json)
     testImplementation(libs.coroutines.test)
 }

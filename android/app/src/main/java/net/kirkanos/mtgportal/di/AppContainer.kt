@@ -23,6 +23,9 @@ import net.kirkanos.mtgportal.core.data.SecretStore
 import net.kirkanos.mtgportal.core.data.SettingsRepository
 import net.kirkanos.mtgportal.core.data.UpdateRepository
 import net.kirkanos.mtgportal.core.data.WishlistRepository
+import net.kirkanos.mtgportal.core.debug.DebugQueue
+import net.kirkanos.mtgportal.core.debug.DebugReporter
+import net.kirkanos.mtgportal.core.debug.DebugUploader
 import net.kirkanos.mtgportal.core.network.HttpClients
 import net.kirkanos.mtgportal.core.network.ApiResult
 import net.kirkanos.mtgportal.core.network.PLACEHOLDER_BASE
@@ -43,7 +46,7 @@ import java.io.File
  * Manual dependency injection: everything the app needs, built once.
  * Small enough that a framework would cost more than it saves.
  */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, debugQueue: DebugQueue = DebugQueue(File(context.noBackupFilesDir, "debug-events"))) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val settings = SettingsRepository(context, BuildConfig.DEFAULT_BASE_URL, SecretStore())
@@ -64,6 +67,19 @@ class AppContainer(context: Context) {
 
     /** Newer APK on the portal? Plain client: the password stays out of it. */
     val updates = UpdateRepository(http.images, http.json, { settings.baseUrl.value }, BuildConfig.VERSION_CODE)
+
+    /**
+     * Debug mode and crash reports: queued on the phone, sent through the
+     * API client (it carries the password) to /api/debug/events.
+     */
+    val debug = DebugReporter(
+        queue = debugQueue,
+        uploader = DebugUploader(debugQueue, http.api, PLACEHOLDER_BASE + "debug/events"),
+        mode = settings.debugMode,
+        canSend = { settings.hasServer },
+        app = APP_VERSION,
+        scope = appScope,
+    )
 
     /** The camera scanner; its catalog comes through the API client like everything else. */
     val scanner: ScannerEntry = CameraScanner(
@@ -91,6 +107,7 @@ class AppContainer(context: Context) {
         price = { set, number ->
             (safeCall { api.catalogCard(set, number) } as? ApiResult.Success)?.data?.let { CardPrice(it.priceEur, it.priceEurFoil) }
         },
+        debug = debug,
     )
 
     /** /api/sets for the symbols in the scanner's set picker, loaded on first use. */
@@ -119,8 +136,12 @@ class AppContainer(context: Context) {
 
     init {
         appScope.launch { refreshServerState() }
+        // Crash reports of the last run, and whatever else is still waiting.
+        debug.send(force = true)
         // A different server is a different world: probe and reload config.
         appScope.launch { settings.baseUrl.drop(1).collect { refreshServerState() } }
+        // Unlocked now: events held back for lack of write access can go.
+        appScope.launch { settings.secret.drop(1).collect { debug.send(force = true) } }
     }
 
     suspend fun refreshServerState() {
@@ -131,5 +152,10 @@ class AppContainer(context: Context) {
         wishlist.load()
         // Local debug builds are version 1 - every release would look newer.
         if (!BuildConfig.DEBUG) updates.check()
+    }
+
+    companion object {
+        /** "0.1.229 (229)": what the debug events say about the app. */
+        val APP_VERSION = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     }
 }

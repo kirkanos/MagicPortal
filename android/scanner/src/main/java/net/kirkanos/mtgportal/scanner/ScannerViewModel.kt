@@ -94,14 +94,18 @@ data class ScannerUiState(
 /**
  * [dumpDir]: debug builds save camera frames there (at most one a second)
  * to tune the scanner offline. [price] asks the server for a printing's
- * prices; the on-device catalog has none, they change daily.
+ * prices; the on-device catalog has none, they change daily. [debug]
+ * receives scans and corrections while the app's debug mode is on.
  */
 class ScannerViewModel(
     private val store: CatalogStore,
     private val dumpDir: File? = null,
     private val prefs: ScannerPrefs? = null,
     private val price: suspend (setCode: String, collectorNumber: String) -> CardPrice? = { _, _ -> null },
+    debug: ScanDebugSink? = null,
 ) : ViewModel() {
+    private val debug = ScanDebugLog(debug)
+
     private val _state = MutableStateFlow(ScannerUiState(sets = prefs?.sets.orEmpty(), camera = prefs?.camera, sound = prefs?.sound ?: true))
     val state: StateFlow<ScannerUiState> = _state
 
@@ -190,7 +194,8 @@ class ScannerViewModel(
         viewModelScope.launch(Dispatchers.Default) {
             val card = cutCard(frame)
             try {
-                val raw = CardReadingParser.parse(ocr.read(card))
+                val lines = ocr.read(card)
+                val raw = CardReadingParser.parse(lines)
                 val reading = fusion.fuse(raw)
                 val (hash, outline) = artwork(frame)
                 // Without a card outline the hash describes the table or a
@@ -215,6 +220,10 @@ class ScannerViewModel(
                 if (added != null) {
                     _accepted.tryEmit(added)
                     announcePrice(added)
+                }
+                // Still on the frame's thread, before card is recycled below.
+                debug.frame(lines, raw, reading, match, outline != null, added, defaults.sets, defaults.defaultFoil, defaults.defaultLanguage) {
+                    runCatching { ScanDebugLog.jpeg(card) }.getOrNull()
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "frame failed", e)
@@ -312,23 +321,39 @@ class ScannerViewModel(
     fun setDefaultFoil(foil: String) = _state.update { it.copy(defaultFoil = foil) }
     fun setDefaultLanguage(language: String?) = _state.update { it.copy(defaultLanguage = language) }
 
-    fun addManual(printings: List<Printing>) {
+    /** A card picked from the manual search; [query] is what was typed, for debug mode. */
+    fun addManual(printings: List<Printing>, query: String? = null) {
         val first = printings.firstOrNull() ?: return
         val s = _state.value
         val added = session.addManual(first, printings.drop(1).take(30), s.defaultLanguage ?: "en", s.defaultFoil)
         _state.update { it.copy(items = session.items, last = added.id) }
+        debug.manual(added, query, s.seeing)
     }
 
     fun setQuantity(id: Long, quantity: Int) = edit(id) { it.copy(quantity = quantity.coerceIn(1, 999)) }
-    fun setFoil(id: Long, foil: String) = edit(id) { it.copy(foil = foil) }
-    fun setLanguage(id: Long, language: String) = edit(id) { it.copy(language = language) }
 
-    /** The user picked another printing of the same card; theirs is certain. */
-    fun setPrinting(id: Long, p: Printing) = edit(id) { item ->
-        item.copy(printing = p, foil = p.finishFor(item.foil), alternatives = (listOf(item.printing) + item.alternatives).filter { it != p }, source = MatchSource.MANUAL, confidence = 1f)
+    fun setFoil(id: Long, foil: String) {
+        item(id)?.takeIf { it.foil != foil }?.let { debug.foil(it, foil) }
+        edit(id) { it.copy(foil = foil) }
     }
 
+    fun setLanguage(id: Long, language: String) {
+        item(id)?.takeIf { it.language != language }?.let { debug.language(it, language) }
+        edit(id) { it.copy(language = language) }
+    }
+
+    /** The user picked another printing of the same card; theirs is certain. */
+    fun setPrinting(id: Long, p: Printing) {
+        item(id)?.takeIf { it.printing.i != p.i }?.let { debug.printing(it, p) }
+        edit(id) { item ->
+            item.copy(printing = p, foil = p.finishFor(item.foil), alternatives = (listOf(item.printing) + item.alternatives).filter { it != p }, source = MatchSource.MANUAL, confidence = 1f)
+        }
+    }
+
+    private fun item(id: Long) = session.items.firstOrNull { it.id == id }
+
     fun remove(id: Long) {
+        item(id)?.let(debug::removed)
         session.remove(id)
         _state.update { it.copy(items = session.items, last = it.last.takeIf { l -> l != id }, picking = it.picking.takeIf { p -> p != id }) }
     }
@@ -352,6 +377,7 @@ class ScannerViewModel(
     }
 
     override fun onCleared() {
+        debug.closed()
         ocr.close()
     }
 

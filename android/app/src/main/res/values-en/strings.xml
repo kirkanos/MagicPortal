@@ -565,4 +565,6 @@
     <string name="cards_all_styles">All variants</string>
     <string name="cards_style_borderless">Borderless</string>
     <string name="cards_style_artseries">Art cards</string>
+    <string name="settings_debug">Debug mode</string>
+    <string name="settings_debug_hint">The scanner sends every scan, with a picture of the card, and your corrections to your own server, to improve recognition. Crashes are always reported.</string>
 </resources>

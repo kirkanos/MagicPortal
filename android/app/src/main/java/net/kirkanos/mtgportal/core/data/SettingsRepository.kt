@@ -1,6 +1,7 @@
 package net.kirkanos.mtgportal.core.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -29,12 +30,14 @@ class SettingsRepository(
     private val editionTypesKey = stringPreferencesKey("editions_type_filter")
     private val lastBinderKey = stringPreferencesKey("last_scan_binder")
     private val pendingExportKey = stringPreferencesKey("pending_export")
+    private val debugModeKey = booleanPreferencesKey("debug_mode")
 
     private val _baseUrl: MutableStateFlow<String>
     private val _secret: MutableStateFlow<String?>
     private val _editionTypes: MutableStateFlow<String?>
     private val _lastBinder: MutableStateFlow<String?>
     private val _pendingExport: MutableStateFlow<String?>
+    private val _debugMode: MutableStateFlow<Boolean>
     private val sorts: MutableMap<String, String>
 
     init {
@@ -44,6 +47,7 @@ class SettingsRepository(
         _editionTypes = MutableStateFlow(prefs[editionTypesKey])
         _lastBinder = MutableStateFlow(prefs[lastBinderKey])
         _pendingExport = MutableStateFlow(prefs[pendingExportKey])
+        _debugMode = MutableStateFlow(prefs[debugModeKey] ?: false)
         sorts = prefs.asMap().entries
             .filter { it.key.name.startsWith(SORT_PREFIX) }
             .associate { it.key.name.removePrefix(SORT_PREFIX) to it.value.toString() }
@@ -94,6 +98,14 @@ class SettingsRepository(
     suspend fun setPendingExport(encoded: String) {
         context.settingsStore.edit { it[pendingExportKey] = encoded }
         _pendingExport.value = encoded
+    }
+
+    /** Debug mode: the scanner sends what it saw (with pictures) to the server. Off by default. */
+    val debugMode: StateFlow<Boolean> = _debugMode.asStateFlow()
+
+    suspend fun setDebugMode(on: Boolean) {
+        context.settingsStore.edit { it[debugModeKey] = on }
+        _debugMode.value = on
     }
 
     /** A screen's last sort order, like localStorage['mtg_sort_<page>'] on the web. */

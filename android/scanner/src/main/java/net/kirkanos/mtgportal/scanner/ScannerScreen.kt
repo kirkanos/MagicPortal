@@ -132,13 +132,15 @@ class CameraScanner(
     private val help: @Composable (text: String) -> Unit = {},
     /** A printing's prices from the server (lowercase set code, collector number); null when unknown or offline. */
     private val price: suspend (setCode: String, collectorNumber: String) -> CardPrice? = { _, _ -> null },
+    /** Receives scans and corrections in the app's debug mode; null = never. */
+    private val debug: ScanDebugSink? = null,
 ) : ScannerEntry {
     // The orientation lock is deliberate, see below.
     @SuppressLint("SourceLockedOrientationActivity")
     @Composable
     override fun Screen(onResult: (ScanSessionResult) -> Unit, onClose: () -> Unit) {
         val context = LocalContext.current
-        val vm: ScannerViewModel = viewModel(factory = viewModelFactory { initializer { ScannerViewModel(store, dumpDir, ScannerPrefs(context.applicationContext), price) } })
+        val vm: ScannerViewModel = viewModel(factory = viewModelFactory { initializer { ScannerViewModel(store, dumpDir, ScannerPrefs(context.applicationContext), price, debug) } })
         var granted by remember {
             mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         }
@@ -455,7 +457,7 @@ private fun SearchSheet(vm: ScannerViewModel, onDismiss: () -> Unit) {
                 items(results, key = { it.first().i }) { printings ->
                     val p = printings.first()
                     ListItem(
-                        modifier = Modifier.clickable { vm.addManual(printings); onDismiss() },
+                        modifier = Modifier.clickable { vm.addManual(printings, query); onDismiss() },
                         headlineContent = { Text(p.name) },
                         supportingContent = {
                             Text(pluralStringResource(R.plurals.scanner_search_printings, printings.size, p.setCode.uppercase(), printings.size))

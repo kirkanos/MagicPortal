@@ -19,6 +19,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,6 +90,13 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     suspend fun unlock(pw: String) = c.auth.unlock(pw)
 
     fun lock() = viewModelScope.launch { c.auth.lock() }
+
+    val debugMode = c.settings.debugMode
+
+    fun setDebugMode(on: Boolean) = viewModelScope.launch {
+        c.settings.setDebugMode(on)
+        if (!on) c.debug.disabled()
+    }
 }
 
 @Composable
@@ -158,6 +168,8 @@ fun SettingsScreen(onOpenAdmin: () -> Unit, onOpenExport: () -> Unit = {}) {
         Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
         LanguagePicker()
 
+        DebugModeRow(vm)
+
         About()
     }
 
@@ -173,6 +185,21 @@ fun SettingsScreen(onOpenAdmin: () -> Unit, onOpenExport: () -> Unit = {}) {
         }
     }
     if (unlockOpen) UnlockDialog(onUnlock = vm::unlock, onDismiss = { unlockOpen = false })
+}
+
+/** Debug mode: the scanner sends scans, pictures and corrections to the own server. */
+@Composable
+private fun DebugModeRow(vm: SettingsViewModel) {
+    val on by vm.debugMode.collectAsStateWithLifecycle()
+    // The whole row switches, not only the small switch.
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = vm::setDebugMode),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.settings_debug), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Switch(checked = on, onCheckedChange = null)
+    }
+    Text(stringResource(R.string.settings_debug_hint), color = PortalColors.TextDim)
 }
 
 /** Version, author, licence and the credits the card data needs. */
