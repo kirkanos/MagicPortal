@@ -36,8 +36,26 @@ func main() {
 	startBackupScheduler()
 	startImageScheduler()
 	startHashScheduler()
+	startDebugScheduler()
 	startMetricsServer()
 
+	mux := newMux()
+
+	switch {
+	case uploadPassword != "":
+		log.Printf("mtg-portal backend listening on :%s (password protection on)", port)
+	case allowNoPassword:
+		log.Printf("mtg-portal backend listening on :%s (NO password: every write is open, ALLOW_NO_PASSWORD=true)", port)
+	default:
+		log.Printf("mtg-portal backend listening on :%s (no UPLOAD_PASSWORD set: all writes are refused; set one, or ALLOW_NO_PASSWORD=true)", port)
+	}
+	if err := http.ListenAndServe(":"+port, instrument(mux)); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// newMux registers every route; the MCP endpoint calls back into it.
+func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/collection", handleCollection)
 	mux.HandleFunc("POST /api/collection/owned", handleOwnedByName)
@@ -97,19 +115,13 @@ func main() {
 	mux.HandleFunc("POST /api/sync", handleSync)
 	mux.HandleFunc("POST /api/import/config", handleImportConfigSet)
 	mux.HandleFunc("POST /api/import/run", handleImportRun)
+	mux.HandleFunc("POST /api/debug/events", handleDebugEventPost)
+	mux.HandleFunc("GET /api/debug/events", handleDebugEventList)
+	mux.HandleFunc("GET /api/debug/events/{id}", handleDebugEventGet)
+	mux.HandleFunc("GET /api/debug/events/{id}/image", handleDebugEventImage)
+	mux.Handle("/api/mcp", newMCPHandler(mux))
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-
-	switch {
-	case uploadPassword != "":
-		log.Printf("mtg-portal backend listening on :%s (password protection on)", port)
-	case allowNoPassword:
-		log.Printf("mtg-portal backend listening on :%s (NO password: every write is open, ALLOW_NO_PASSWORD=true)", port)
-	default:
-		log.Printf("mtg-portal backend listening on :%s (no UPLOAD_PASSWORD set: all writes are refused; set one, or ALLOW_NO_PASSWORD=true)", port)
-	}
-	if err := http.ListenAndServe(":"+port, instrument(mux)); err != nil {
-		log.Fatal(err)
-	}
+	return mux
 }
 
 func envOr(key, def string) string {

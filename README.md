@@ -392,6 +392,30 @@ rules live in `docs/grafana/`; details in **[docs/monitoring.md](docs/monitoring
 | `POST` | `/api/import/run` | Look for a new CSV in Nextcloud/Google Drive now (password protected) |
 | `POST` | `/api/images/sync` | Sync the image mirror now (only with `IMAGE_MIRROR`) |
 | `POST` | `/api/hashes/sync` | Build the image hash index now (only with `HASH_INDEX`) |
+| `POST` | `/api/debug/events` | Debug report of the Android app, multipart: `event` (JSON `{uid, kind, at, device, app, session, data}`, kind `scan`, `correction` or `crash`, max. 256 KB) and optionally `image` (JPEG, max. 2 MB); a repeated `uid` answers 200 `duplicate`. Kept 30 days, at most 10,000, crops as files in `debug/` next to the database, not backed up; crashes also go into the activity log (password protected) |
+| `GET` | `/api/debug/events` | Debug reports, newest first: `?kind=`, `?session=`, `?q=` (text in the data), `?before=<id>`, `?limit=`, `?data=1` with the data (password protected, reads too) |
+| `GET` | `/api/debug/events/{id}` · `/image` | One report with its data, or its card crop (password protected) |
+| `POST` | `/api/mcp` | MCP server (streamable HTTP, stateless): see below |
+
+### 🤖 MCP
+
+`/api/mcp` makes the scanner's debug reports and the collection usable from an
+assistant such as Claude Code. It needs the upload password for every call,
+reads included (the reports carry camera pictures); without `UPLOAD_PASSWORD`
+it stays closed even with `ALLOW_NO_PASSWORD` unless `MCP_ALLOW_NO_PASSWORD=true`.
+
+```bash
+claude mcp add --transport http magic-portal https://mtg.example.com/api/mcp \
+  --header "X-Upload-Password: <password>"
+```
+
+Tools: `debug_events_list`, `debug_event_get` (with the card crop as an image),
+`collection_search`, `collection_row`, `collection_summary`, `binders_list`,
+`wishlist_list`, `activity_list`, `catalog_search`, `card_printings`,
+`decks_search`, and the writes `collection_add`, `collection_update`,
+`collection_delete`, `collection_move`, `binder_create`, `wishlist_add`,
+`wishlist_remove`. They run through the REST handlers above, with the same
+validation, activity log and metrics.
 
 ## 🗂️ Project structure
 

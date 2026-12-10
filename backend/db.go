@@ -137,6 +137,25 @@ CREATE TABLE IF NOT EXISTS wishlist (
   added            TEXT
 );
 
+-- Debug reports from the Android app (debuglog.go): scans with what the
+-- camera read and what the matcher made of it, the user's corrections, and
+-- crashes. Kept 30 days; image crops live as files next to the database. Not
+-- part of the backup.
+CREATE TABLE IF NOT EXISTS debug_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid         TEXT UNIQUE,
+  kind        TEXT,
+  at          TEXT,
+  received_at TEXT,
+  device      TEXT,
+  app         TEXT,
+  session     TEXT,
+  data        TEXT,
+  has_image   INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_debug_events_kind ON debug_events(kind, id);
+CREATE INDEX IF NOT EXISTS idx_debug_events_session ON debug_events(session);
+
 -- Persistent activity log (tool actions + errors), shown in the UI.
 CREATE TABLE IF NOT EXISTS activity_log (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
