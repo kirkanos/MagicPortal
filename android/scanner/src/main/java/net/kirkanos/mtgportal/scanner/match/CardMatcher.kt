@@ -49,9 +49,14 @@ class CardMatcher(private val index: CatalogIndex, private val hashes: HashIndex
 
     @Volatile private var scope: Scope? = null
 
-    /** Only printings of these sets (codes, any case) count from now on; empty = all. */
+    /**
+     * Only printings of these sets (codes, any case) count from now on; empty = all.
+     * A set brings its token set along ("fra" -> "tfra"): boosters and precons
+     * come with tokens.
+     */
     fun restrictTo(sets: Set<String>) {
-        val codes = sets.map { it.lowercase() }.filter(index::hasSet).toSet()
+        val chosen = sets.map { it.lowercase() }
+        val codes = (chosen + chosen.map(::tokenSet)).filter(index::hasSet).toSet()
         scope = if (codes.isEmpty()) null else Scope(
             codes,
             index.byName.mapNotNull { (name, ps) ->
@@ -75,7 +80,14 @@ class CardMatcher(private val index: CatalogIndex, private val hashes: HashIndex
 
     private fun bySetAndNumber(r: CardReading): Match? {
         val set = r.setCode ?: return null
-        for (code in setVariants(set).filter(::inScope)) for (n in r.numbers) {
+        // A token prints the code of its main set ("T 0005 / FRA"), the
+        // catalog has it in the token set (tfra/5; fra/5 is another card).
+        // With the rarity T read it is looked up there first; without it
+        // only after the main set, when the name there does not fit.
+        val main = setVariants(set)
+        val tokens = setVariants(tokenSet(set))
+        val codes = if (r.rarity == 'T') tokens + main else main + tokens
+        for (code in codes.filter(::inScope)) for (n in r.numbers) {
             val p = index.find(code, n.number) ?: continue
             val sim = r.name?.let { nameSimilarity(it, p.name) }
             // A clearly different name means set or number were misread.
@@ -178,6 +190,8 @@ class CardMatcher(private val index: CatalogIndex, private val hashes: HashIndex
         /** How much closer than any other card the best one must be. */
         const val GAP = 8
     }
+
+    private fun tokenSet(code: String) = "t" + code.lowercase()
 
     private companion object {
         /** Sets whose cards are rarely what someone scans: gold borders, promos, tokens, joke sets. */
